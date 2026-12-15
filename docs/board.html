@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SkyStep. Доска задач</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { font-family: Arial, sans-serif; margin: 0; color: #222; background: #fff; font-size: 14px; }
+    .page { max-width: 1160px; margin: 0 auto; padding: 24px 20px 40px; }
+    h1 { font-size: 23px; font-weight: 600; margin: 0 0 6px; }
+    .subtitle { color: #666; margin: 0 0 22px; }
+    .board { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; align-items: start; }
+    .column { background: #f4f6f7; border: 1px solid #d8d8d8; min-height: 340px; }
+    .column h2 { font-size: 15px; font-weight: 600; padding: 13px 12px; margin: 0; border-bottom: 1px solid #d8d8d8; color: #20475c; }
+    .column h2 span { float: right; color: #666; font-size: 13px; font-weight: 400; }
+    .cards { padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+    .card { border: 1px solid #d6d6d6; background: #fff; padding: 9px 11px; display:grid; grid-template-columns: 1fr auto; column-gap:6px; align-items:center; }
+    .card-title { line-height: 1.35; margin-bottom: 6px; }
+    .card-meta { font-size: 12px; color: #666; }
+    .card-actions { grid-column:2; grid-row:1 / 3; margin-top: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+    button { font: inherit; font-size: 12px; background: #fff; border: 1px solid #aaa; padding: 5px 8px; cursor: pointer; border-radius: 2px; }
+    button:hover { background: #eee; }
+    button:focus-visible { outline: 2px solid #666; outline-offset: 2px; }
+    .empty { color: #888; padding: 12px 3px; }
+    .reset { margin: 0 0 14px; }
+    #message { min-height: 20px; color: #555; margin-top: 9px; }
+    @media (max-width: 720px) {
+      .board { grid-template-columns: 1fr; }
+      .column { min-height: 100px; }
+    }
+    @media print {
+      .page { max-width: none; padding: 0; }
+      .board { grid-template-columns: repeat(3, 1fr); }
+      .column { min-height: 200px; }
+      .card { break-inside: avoid; }
+      .card-actions, .reset, #message { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <main class="page">
+    <h1>SkyStep. Доска задач</h1>
+    <p class="subtitle">Мини-анализатор успеваемости. Состояние перед ревью КТ5</p>
+    <div class="reset"><button type="button" id="reset">Вернуть исходные статусы</button></div>
+    <div class="board">
+      <section class="column" aria-label="Нужно сделать">
+        <h2>Нужно сделать <span id="count-todo"></span></h2>
+        <div class="cards" id="todo"></div>
+      </section>
+      <section class="column" aria-label="В работе">
+        <h2>В работе (WIP = 2) <span id="count-doing"></span></h2>
+        <div class="cards" id="doing"></div>
+      </section>
+      <section class="column" aria-label="Готово">
+        <h2>Готово <span id="count-done"></span></h2>
+        <div class="cards" id="done"></div>
+      </section>
+    </div>
+    <p id="message" role="status" aria-live="polite"></p>
+  </main>
+  <script>
+    const initial = [
+      { id: 1, title: 'Загрузка CSV-файла', sp: 3, status: 'done' },
+      { id: 2, title: 'Очистка данных от пропусков', sp: 5, status: 'done' },
+      { id: 3, title: 'Среднее, минимум, максимум и число работ', sp: 2, status: 'done' },
+      { id: 4, title: 'Распределение баллов', sp: 5, status: 'done' },
+      { id: 5, title: 'Отчёт с выводом', sp: 3, status: 'done' },
+      { id: 6, title: 'README с инструкцией запуска', sp: 2, status: 'done' },
+      { id: 7, title: 'Линия тренда и простой прогноз', sp: 8, status: 'todo' },
+      { id: 8, title: 'Каталог курсов и тем', sp: 3, status: 'done' },
+      { id: 9, title: 'Сравнение тем на втором графике', sp: 3, status: 'doing' },
+      { id: 10, title: 'Документация и ретроспектива', sp: 2, status: 'doing' }
+    ];
+    const key = 'skystep-kt5-board';
+    let tasks = initial.map(task => ({ ...task }));
+    try {
+      const saved = JSON.parse(localStorage.getItem(key));
+      if (Array.isArray(saved) && saved.length === initial.length && saved.every(x =>
+        initial.some(task => task.id === x.id) && ['todo', 'doing', 'done'].includes(x.status))) {
+        tasks = initial.map(task => ({
+          ...task, status: saved.find(x => x.id === task.id).status
+        }));
+      }
+    } catch (_) { /* Доска работает и без сохранения. */ }
+
+    function move(id, status) {
+      const doing = tasks.filter(task => task.status === 'doing').length;
+      if (status === 'doing' && doing >= 2) {
+        document.getElementById('message').textContent = 'В работе уже две задачи. Сначала завершите одну из них.';
+        return;
+      }
+      tasks.find(task => task.id === id).status = status;
+      try { localStorage.setItem(key, JSON.stringify(tasks.map(t => ({ id: t.id, status: t.status })))); } catch (_) {}
+      document.getElementById('message').textContent = '';
+      render();
+    }
+
+    function action(card, title, status) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = title;
+      button.addEventListener('click', () => move(card.id, status));
+      return button;
+    }
+
+    function render() {
+      for (const status of ['todo', 'doing', 'done']) {
+        const list = document.getElementById(status);
+        list.replaceChildren();
+        const current = tasks.filter(task => task.status === status);
+        document.getElementById('count-' + status).textContent = String(current.length);
+        if (!current.length) {
+          const empty = document.createElement('div');
+          empty.className = 'empty';
+          empty.textContent = 'Нет задач';
+          list.appendChild(empty);
+        }
+        for (const task of current) {
+          const card = document.createElement('div');
+          card.className = 'card';
+          const title = document.createElement('div');
+          title.className = 'card-title';
+          title.textContent = task.title;
+          const meta = document.createElement('div');
+          meta.className = 'card-meta';
+          meta.textContent = `№ ${task.id} · ${task.sp} SP`;
+          const actions = document.createElement('div');
+          actions.className = 'card-actions';
+          if (status === 'todo') actions.append(action(task, 'В работу', 'doing'));
+          if (status === 'doing') {
+            actions.append(action(task, 'Назад', 'todo'));
+            actions.append(action(task, 'Готово', 'done'));
+          }
+          if (status === 'done') actions.append(action(task, 'В работу', 'doing'));
+          card.append(title, meta, actions);
+          list.appendChild(card);
+        }
+      }
+    }
+    document.getElementById('reset').addEventListener('click', () => {
+      tasks = initial.map(task => ({ ...task }));
+      try { localStorage.removeItem(key); } catch (_) {}
+      document.getElementById('message').textContent = '';
+      render();
+    });
+    render();
+  </script>
+</body>
+</html>
